@@ -1,0 +1,95 @@
+using UnityEngine;
+
+public class SniperController : MonoBehaviour
+{
+    [Header("Weapon Settings")]
+    public float damage = 100f;
+    public float range = 500f;
+    public Camera sniperCamera;
+    public ParticleSystem muzzleFlash;
+    public GameObject impactEffect;
+
+    [Header("Economy System")]
+    public int pointsPerKill = 50;
+
+    void Update()
+    {
+        // Left-click to shoot
+        if (Input.GetButtonDown("Fire1"))
+        {
+            ShootSniper();
+        }
+    }void ShootSniper()
+    {
+        if (muzzleFlash != null) muzzleFlash.Play();
+
+        RaycastHit hit;
+        // Cast a ray from the center of the sniper scope forward
+        if (Physics.Raycast(sniperCamera.transform.position, sniperCamera.transform.forward, out hit, range))
+        {
+            Debug.Log("Hit: " + hit.transform.name);
+
+            // Check if the object hit has an Enemy component
+            EnemyTarget enemy = hit.transform.GetComponent<EnemyTarget>();
+            if (enemy != null)
+            {
+                enemy.TakeDamage(damage);
+                
+                // If the enemy dies from this hit, award points
+                if (enemy.isDead)
+                {
+                    AwardPoints(pointsPerKill);
+                }
+            }if (impactEffect != null)
+            {
+                GameObject impactGO = Instantiate(impactEffect, hit.point, Quaternion.LookRotation(hit.normal));
+                Destroy(impactGO, 2f); // Clean up impact after 2 seconds
+            }
+        }
+    }
+
+    void AwardPoints(int amount)
+    {int currentPoints = PlayerPrefs.GetInt("TotalPoints", 0);
+        currentPoints += amount;
+        PlayerPrefs.SetInt("TotalPoints", currentPoints);
+        PlayerPrefs.Save();
+        
+        Debug.Log("Points Earned! Total Points: " + currentPoints);
+    }
+}using UnityEngine;
+
+public class EnemyTarget : MonoBehaviour
+{
+    public float health = 100f;
+    [HideInInspector] public bool isDead = false;
+
+    public void TakeDamage(float amount)
+    {
+        if (isDead) return;
+
+        health -= amount;
+        if (health <= 0f)
+        {
+            Die();
+        }
+    }
+
+    void Die()
+    {
+     isDead=true;Destroy(gameObject); 
+    }
+}public void BuyNewSniper(int rifleCost)
+{
+    int currentPoints = PlayerPrefs.GetInt("TotalPoints", 0);
+
+    if (currentPoints >= rifleCost)
+    {
+        currentPoints -= rifleCost;
+        PlayerPrefs.SetInt("TotalPoints", currentPoints);PlayerPrefs.SetInt("HasAdvancedSniper", 1);PlayerPrefs.Save();
+        Debug.Log("Sniper purchased successfully!");
+    }
+    else
+    {
+        Debug.Log("Not enough points!");
+    }
+}

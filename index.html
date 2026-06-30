@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sn1per 3D</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        font-family: Arial, Helvetica, sans-serif;
+        background: radial-gradient(circle at top, #1f3a5f 0%, #05070d 70%);
+        color: white;
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+        overflow: hidden;
+      }
+
+      .shell {
+        width: min(96vw, 1100px);
+        aspect-ratio: 16 / 9;
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+        border: 1px solid rgba(255,255,255,0.15);
+        position: relative;
+        background: #000;
+      }
+
+      canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+        cursor: crosshair;
+      }
+
+      .hud {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        display: flex;
+        justify-content: space-between;
+        padding: 16px;
+      }
+
+      .panel {
+        background: rgba(0,0,0,0.32);
+        backdrop-filter: blur(6px);
+        padding: 10px 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(255,255,255,0.16);
+      }
+
+      .panel h1 {
+        margin: 0 0 4px;
+        font-size: clamp(16px, 2vw, 24px);
+      }
+
+      .panel p {
+        margin: 2px 0;
+        color: #d5e6ff;
+        font-size: 13px;
+      }
+
+      .hint {
+        position: absolute;
+        bottom: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(0,0,0,0.35);
+        padding: 8px 12px;
+        border-radius: 999px;
+        font-size: 13px;
+        color: #e6f1ff;
+      }
+
+      .reticle {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 28px;
+        height: 28px;
+        transform: translate(-50%, -50%);
+        border: 2px solid rgba(255,255,255,0.92);
+        border-radius: 50%;
+        pointer-events: none;
+        box-shadow: 0 0 0 1px rgba(0,0,0,0.25);
+      }
+
+      .reticle::before,
+      .reticle::after {
+        content: "";
+        position: absolute;
+        background: rgba(255,255,255,0.95);
+      }
+
+      .reticle::before {
+        inset: 11px 0;
+        height: 2px;
+      }
+
+      .reticle::after {
+        inset: 0 11px;
+        width: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <canvas id="game" width="1280" height="720"></canvas>
+      <div class="hud">
+        <div class="panel">
+          <h1>Sn1per 3D</h1>
+          <p>Score: <span id="score">0</span></p>
+          <p>Targets left: <span id="targetsLeft">0</span></p>
+        </div>
+        <div class="panel">
+          <p>Click or tap to shoot.</p>
+          <p>Hit the moving targets.</p>
+        </div>
+      </div>
+      <div class="reticle"></div>
+      <div class="hint">Stay calm, breathe, and take the shot.</div>
+    </div>
+
+    <script>
+      const canvas = document.getElementById('game');
+      const ctx = canvas.getContext('2d');
+      const scoreEl = document.getElementById('score');
+      const targetsLeftEl = document.getElementById('targetsLeft');
+
+      const state = {
+        score: 0,
+        targets: [],
+        mouse: { x: 0, y: 0 },
+        shots: 0,
+        lastShotAt: 0,
+      };
+
+      function resizeCanvas() {
+        const rect = canvas.getBoundingClientRect();
+        const ratio = window.devicePixelRatio || 1;
+        canvas.width = rect.width * ratio;
+        canvas.height = rect.height * ratio;
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      }
+
+      function randomRange(min, max) {
+        return Math.random() * (max - min) + min;
+      }
+
+      function spawnTarget() {
+        state.targets.push({
+          x: randomRange(-2.8, 2.8),
+          y: randomRange(-0.3, 0.7),
+          z: randomRange(6, 24),
+          speedX: randomRange(-0.018, 0.018),
+          speedY: randomRange(-0.01, 0.01),
+          speedZ: randomRange(-0.008, 0.008),
+          size: randomRange(0.16, 0.34),
+          alive: true,
+          color: ['#ff6b6b', '#4ecdc4', '#ffe66d', '#8b5cf6'][Math.floor(Math.random() * 4)],
+        });
+      }
+
+      function resetGame() {
+        state.targets = [];
+        state.score = 0;
+        state.shots = 0;
+        for (let i = 0; i < 7; i += 1) spawnTarget();
+      }
+
+      function projectPoint(x, y, z) {
+        const fov = 700;
+        const cameraZ = 2.2;
+        const scale = fov / (z + cameraZ);
+        const screenX = canvas.clientWidth / 2 + x * scale * 320;
+        const screenY = canvas.clientHeight / 2 - y * scale * 220;
+        return { x: screenX, y: screenY, scale };
+      }
+
+      function drawTerrain() {
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        const sky = ctx.createLinearGradient(0, 0, 0, height);
+        sky.addColorStop(0, '#13233f');
+        sky.addColorStop(0.55, '#3f5d7a');
+        sky.addColorStop(1, '#8aa8c3');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.fillStyle = '#204f38';
+        ctx.beginPath();
+        ctx.moveTo(0, height * 0.72);
+        ctx.lineTo(width * 0.1, height * 0.62);
+        ctx.lineTo(width * 0.22, height * 0.68);
+        ctx.lineTo(width * 0.35, height * 0.54);
+        ctx.lineTo(width * 0.52, height * 0.66);
+        ctx.lineTo(width * 0.73, height * 0.58);
+        ctx.lineTo(width * 0.9, height * 0.69);
+        ctx.lineTo(width, height * 0.72);
+        ctx.lineTo(width, height);
+        ctx.lineTo(0, height);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.save();
+        ctx.translate(0, height * 0.72);
+        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 18; i += 1) {
+          const x = (i / 17) * width;
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x - width * 0.1, height * 0.28);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawTarget(target) {
+        const p = projectPoint(target.x, target.y, target.z);
+        const size = Math.max(8, p.scale * target.size * 70);
+        const alpha = Math.max(0.2, 1 - target.z / 28);
+
+        if (p.scale <= 0) return;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+
+        ctx.translate(p.x, p.y);
+        ctx.scale(size, size);
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+        ctx.lineWidth = 0.06;
+        ctx.fillStyle = target.color;
+        ctx.beginPath();
+        ctx.roundRect(-1, -1, 2, 2, 0.18);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.beginPath();
+        ctx.moveTo(-1.2, 0);
+        ctx.lineTo(1.2, 0);
+        ctx.moveTo(0, -1.2);
+        ctx.lineTo(0, 1.2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function updateTargets(delta) {
+        state.targets.forEach((target) => {
+          target.x += target.speedX * delta;
+          target.y += target.speedY * delta;
+          target.z += target.speedZ * delta;
+
+          if (target.x > 3.2 || target.x < -3.2) target.speedX *= -1;
+          if (target.y > 1.2 || target.y < -0.6) target.speedY *= -1;
+          if (target.z > 24 || target.z < 4) target.speedZ *= -1;
+        });
+
+        state.targets = state.targets.filter((target) => target.z > 2.5 || target.alive);
+        while (state.targets.length < 7) spawnTarget();
+      }
+
+      function shoot(x, y) {
+        const now = performance.now();
+        if (now - state.lastShotAt < 180) return;
+        state.lastShotAt = now;
+        state.shots += 1;
+
+        let hit = false;
+        state.targets.forEach((target) => {
+          const p = projectPoint(target.x, target.y, target.z);
+          const radius = Math.max(8, p.scale * target.size * 70) * 0.7;
+          if (Math.hypot(x - p.x, y - p.y) < radius) {
+            hit = true;
+            target.alive = false;
+            target.z = -5;
+            state.score += 1;
+          }
+        });
+
+        if (!hit) {
+          state.score = Math.max(0, state.score - 1);
+        }
+
+        updateHud();
+      }
+
+      function updateHud() {
+        scoreEl.textContent = state.score;
+        targetsLeftEl.textContent = Math.max(0, 7 - state.score);
+      }
+
+      function drawCrosshair() {
+        const { x, y } = state.mouse;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-18, 0);
+        ctx.lineTo(-4, 0);
+        ctx.moveTo(4, 0);
+        ctx.lineTo(18, 0);
+        ctx.moveTo(0, -18);
+        ctx.lineTo(0, -4);
+        ctx.moveTo(0, 4);
+        ctx.lineTo(0, 18);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function animate(time) {
+        const delta = Math.min(2.2, (time - (animate.lastTime || time)) / 16.67);
+        animate.lastTime = time;
+
+        drawTerrain();
+        updateTargets(delta);
+
+        state.targets.forEach(drawTarget);
+        drawCrosshair();
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, canvas.clientHeight * 0.72);
+        ctx.lineTo(canvas.clientWidth, canvas.clientHeight * 0.72);
+        ctx.stroke();
+        ctx.restore();
+
+        requestAnimationFrame(animate);
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+      canvas.addEventListener('pointermove', (event) => {
+        const rect = canvas.getBoundingClientRect();
+        state.mouse.x = event.clientX - rect.left;
+        state.mouse.y = event.clientY - rect.top;
+      });
+
+      canvas.addEventListener('pointerdown', (event) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+        shoot(x, y);
+      });
+
+      window.addEventListener('keydown', (event) => {
+        if (event.code === 'Space') {
+          resetGame();
+          updateHud();
+        }
+      });
+
+      resizeCanvas();
+      resetGame();
+      updateHud();
+      requestAnimationFrame(animate);
+    </script>
+  </body>
+</html>
